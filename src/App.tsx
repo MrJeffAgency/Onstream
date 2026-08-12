@@ -1022,28 +1022,33 @@ export default function App() {
             });
 
           const filtered =
-            (data.results || [])
-              .filter(
-                (item) =>
-                  item.media_type ===
-                    "movie" ||
-                  item.media_type === "tv"
-              )
-              .map((item) => ({
-                ...item,
-                media_type:
-                  item.media_type === "tv"
-                    ? "tv"
-                    : "movie",
-              }));
+  (data.results || [])
+    .filter(
+      (item) =>
+        item.media_type === "movie" ||
+        item.media_type === "tv"
+    )
+    .map((item) => ({
+      ...item,
+      media_type:
+        item.media_type === "tv"
+          ? "tv"
+          : "movie",
+    }));
 
-          setSearchResults(filtered);
-        } catch (err) {
-          console.error(err);
+setSearchResults(
+  filtered.map((item) => ({
+    ...item,
+    media_type: item.media_type as "movie" | "tv",
+  }))
+);
 
-          setSearchResults([]);
-        } finally {
-          setSearchLoading(false);
+} catch (err) {
+  console.error(err);
+
+  setSearchResults([]);
+} finally {
+  setSearchLoading(false);
         }
       },
       350
