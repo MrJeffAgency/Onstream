@@ -125,7 +125,7 @@ const DEFAULT_SOURCES: StreamSource[] = [
     id: "cinesrc",
     name: "Server 4",
     movieUrl: "https://cinesrc.st/embed/movie/{id}",
-    tvUrl: "https://cinesrc.st/tv/{id}?s={season}&e={episode}",
+    tvUrl: "https://cinesrc.st/embed/tv/{id}?s={season}&e={episode}",
   },
 ];
 
@@ -448,6 +448,9 @@ function Player({
   const [imdbId, setImdbId] =
     useState("");
 
+  const [imdbReady, setImdbReady] =
+    useState(false);
+
   const startedAtRef = useRef(Date.now());
 
   /* -------------------------------------------------------
@@ -621,14 +624,22 @@ function Player({
 
     const endpoint = isTV ? "/tv" : "/movie";
 
+    setImdbReady(false);
+
     tmdb<{ imdb_id?: string | null }>(
       `${endpoint}/${item.id}/external_ids`
     )
       .then((data) => {
-        if (!cancelled) setImdbId(data.imdb_id || "");
+        if (cancelled) return;
+
+        setImdbId(data.imdb_id || "");
+        setImdbReady(true);
       })
       .catch(() => {
-        if (!cancelled) setImdbId("");
+        if (cancelled) return;
+
+        setImdbId("");
+        setImdbReady(true);
       });
 
     return () => {
@@ -772,6 +783,13 @@ function Player({
     .replaceAll("{episode}", String(episodeNumber))
     .replaceAll("{imdb}", imdbId);
 
+  const sourceNeedsImdb = (
+    isTV ? activeSource.tvUrl : activeSource.movieUrl
+  ).includes("{imdb}");
+
+  const sourceBlocked =
+    sourceNeedsImdb && (!imdbReady || !imdbId);
+
   const backdrop = item.backdrop_path
     ? imageUrl(
         item.backdrop_path,
@@ -843,13 +861,32 @@ function Player({
           </div>
 
           <div className="player-video">
-            <iframe
-              key={`${source}-${item.id}-${seasonNumber}-${episodeNumber}`}
-              src={playerUrl}
-              title={mediaTitle(item)}
-              allowFullScreen
-              allow="autoplay; fullscreen; picture-in-picture"
-            />
+            {sourceBlocked ? (
+              <div className="player-note">
+                <span className="player-note-icon">
+                  {imdbReady ? "🚫" : "⏳"}
+                </span>
+                <strong>
+                  {imdbReady
+                    ? "This source isn't available for this title"
+                    : "Loading source…"}
+                </strong>
+                <p>
+                  {imdbReady
+                    ? "It needs an IMDB id that TMDB doesn't have. Pick another server."
+                    : "Fetching video id from TMDB."}
+                </p>
+              </div>
+            ) : (
+              <iframe
+                key={`${source}-${item.id}-${seasonNumber}-${episodeNumber}`}
+                src={playerUrl}
+                title={mediaTitle(item)}
+                allowFullScreen
+                referrerPolicy="origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              />
+            )}
 
             {countdown !== null && upcoming && autoNext && (
               <div className="next-overlay">

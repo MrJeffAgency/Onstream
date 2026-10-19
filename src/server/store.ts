@@ -206,7 +206,7 @@ export const DEFAULT_SOURCES: StoredSource[] = [
     id: "cinesrc",
     name: "Server 4",
     movieUrl: "https://cinesrc.st/embed/movie/{id}",
-    tvUrl: "https://cinesrc.st/tv/{id}?s={season}&e={episode}",
+    tvUrl: "https://cinesrc.st/embed/tv/{id}?s={season}&e={episode}",
     locked: true,
   },
 ];
@@ -218,17 +218,30 @@ export async function getSources(): Promise<StoredSource[]> {
 
   const stored = data.sources;
 
-  // merge in any new locked defaults that appeared after an upgrade
-  const ids = new Set(stored.map((s) => s.id));
-  const missing = DEFAULT_SOURCES.filter((d) => !ids.has(d.id));
+  // locked defaults are authoritative so URL fixes/upgrades
+  // always apply; user-added sources are kept after them
+  const defaultIds = new Set(DEFAULT_SOURCES.map((d) => d.id));
+  const custom = stored.filter((s) => !defaultIds.has(s.id));
+  const synced = [...DEFAULT_SOURCES, ...custom];
 
-  if (missing.length) {
-    const merged = [...stored, ...missing];
-    await save("sources.json", "onstream:sources", { sources: merged });
-    return merged;
+  const changed =
+    stored.length !== synced.length ||
+    stored.some((s, i) => {
+      const next = synced[i];
+      return (
+        !next ||
+        s.id !== next.id ||
+        s.name !== next.name ||
+        s.movieUrl !== next.movieUrl ||
+        s.tvUrl !== next.tvUrl
+      );
+    });
+
+  if (changed) {
+    await save("sources.json", "onstream:sources", { sources: synced });
   }
 
-  return stored;
+  return synced;
 }
 
 export async function addSource(src: {

@@ -1762,7 +1762,6 @@ nav button.nav-active {
     inset 0 0 100px
     rgba(56, 189, 248, 0.07);
 }
-
 .player-video iframe {
   position: relative;
 
@@ -1781,6 +1780,54 @@ nav button.nav-active {
       #0b202a,
       #020506
     );
+}
+
+.player-note {
+  position: relative;
+
+  z-index: 2;
+
+  height: 100%;
+
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 8px;
+
+  padding: 24px;
+
+  text-align: center;
+}
+
+.player-note-icon {
+  font-size: 34px;
+
+  line-height: 1;
+}
+
+.player-note strong {
+  color: white;
+
+  font-size: 16px;
+
+  font-weight: 800;
+}
+
+.player-note p {
+  margin: 0;
+
+  max-width: 340px;
+
+  color: var(--muted);
+
+  font-size: 13px;
+
+  line-height: 1.55;
 }
 
 /* =========================================================
