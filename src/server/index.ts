@@ -1,18 +1,27 @@
-import "dotenv/config";
+import dotenv from "dotenv";
+
+dotenv.config({ path: [".env.local", ".env"] });
 
 import cors from "cors";
 import express from "express";
 
+import { createBot } from "./bot";
+import {
+  getChannels,
+  getConfig,
+  getSources,
+} from "./store";
+
 const app = express();
 
-const PORT = 3001;
+const PORT = Number(process.env.PORT) || 3001;
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY;
 
 app.use(
   cors({
-    origin: "http://localhost:5173",
-  }),
+    origin: true,
+  }) as unknown as express.RequestHandler,
 );
 
 app.use(express.json());
@@ -305,6 +314,74 @@ app.get(
     }
   },
 );
+
+/*
+|--------------------------------------------------------------------------
+| ONSTREAM CUSTOM API
+|--------------------------------------------------------------------------
+*/
+
+/*
+Custom IPTV channels
+/api/live/channels
+*/
+
+app.get("/api/live/channels", async (_req, res) => {
+  res.json({ channels: await getChannels() });
+});
+
+/*
+Player sources
+/api/player/sources
+*/
+
+app.get("/api/player/sources", async (_req, res) => {
+  res.json({ sources: await getSources() });
+});
+
+/*
+Public site config (banner / donate / premium)
+/api/config
+*/
+
+app.get("/api/config", async (_req, res) => {
+  res.json({ config: await getConfig() });
+});
+
+/*
+|--------------------------------------------------------------------------
+| TELEGRAM BOT
+|--------------------------------------------------------------------------
+*/
+
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const ADMIN_ID = Number(process.env.TELEGRAM_ADMIN_ID) || 0;
+
+if (BOT_TOKEN && ADMIN_ID) {
+  try {
+    const bot = createBot(BOT_TOKEN, ADMIN_ID);
+
+    bot.catch((err) => {
+      console.error("Telegram bot error:", err.error);
+    });
+
+    bot.start({
+      onStart: (botInfo) => {
+        console.log(
+          `🤖 Telegram bot @${botInfo.username} running (admin: ${ADMIN_ID})`
+        );
+      },
+    });
+
+    console.log("🤖 Telegram bot started.");
+  } catch (err) {
+    console.error("Failed to start Telegram bot:", err);
+  }
+} else {
+  console.log(
+    "⚠️  Telegram bot disabled (set TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_ID to enable)."
+  );
+}
 
 /*
 |--------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import LiveTV from "./components/LiveTV";
+import { API_URL } from "./lib/api";
 import "./App.css";
 
 type Media = {
@@ -90,7 +91,27 @@ const TMDB_KEY =
 const VID_SRC = "https://vidsrc.to/embed";
 const VA_SRC = "https://vaplayer.ru/embed";
 
-type PlayerSource = "vidsrc" | "vaplayer";
+type StreamSource = {
+  id: string;
+  name: string;
+  movieUrl: string;
+  tvUrl: string;
+};
+
+const DEFAULT_SOURCES: StreamSource[] = [
+  {
+    id: "vidsrc",
+    name: "Server 1",
+    movieUrl: `${VID_SRC}/movie/{id}`,
+    tvUrl: `${VID_SRC}/tv/{id}/{season}/{episode}`,
+  },
+  {
+    id: "vaplayer",
+    name: "Server 2",
+    movieUrl: `${VA_SRC}/movie/{id}`,
+    tvUrl: `${VA_SRC}/tv/{id}/{season}/{episode}`,
+  },
+];
 
 function imageUrl(
   path: string | null | undefined,
@@ -354,10 +375,12 @@ function TopTen({
 
 function Player({
   item,
+  sources,
   onPlay,
   onClose,
 }: {
   item: Media;
+  sources: StreamSource[];
   onPlay: (item: Media) => void;
   onClose: () => void;
 }) {
@@ -386,7 +409,7 @@ function Player({
     useState("");
 
   const [source, setSource] =
-    useState<PlayerSource>("vidsrc");
+    useState("vidsrc");
 
   const [cast, setCast] =
     useState<CastMember[]>([]);
@@ -553,12 +576,17 @@ function Player({
     };
   }, [item.id, isTV]);
 
-  const embedBase =
-    source === "vaplayer" ? VA_SRC : VID_SRC;
+  const activeSource =
+    sources.find((s) => s.id === source) ||
+    sources[0] ||
+    DEFAULT_SOURCES[0];
 
   const playerUrl = isTV
-    ? `${embedBase}/tv/${item.id}/${seasonNumber}/${episodeNumber}`
-    : `${embedBase}/movie/${item.id}`;
+    ? activeSource.tvUrl
+        .replaceAll("{id}", String(item.id))
+        .replaceAll("{season}", String(seasonNumber))
+        .replaceAll("{episode}", String(episodeNumber))
+    : activeSource.movieUrl.replaceAll("{id}", String(item.id));
 
   const backdrop = item.backdrop_path
     ? imageUrl(
@@ -619,19 +647,15 @@ function Player({
               Server
             </span>
 
-            <button
-              className={`source-btn ${source === "vidsrc" ? "active" : ""}`}
-              onClick={() => setSource("vidsrc")}
-            >
-              Server 1
-            </button>
-
-            <button
-              className={`source-btn ${source === "vaplayer" ? "active" : ""}`}
-              onClick={() => setSource("vaplayer")}
-            >
-              Server 2
-            </button>
+            {sources.map((src) => (
+              <button
+                key={src.id}
+                className={`source-btn ${source === src.id ? "active" : ""}`}
+                onClick={() => setSource(src.id)}
+              >
+                {src.name}
+              </button>
+            ))}
           </div>
 
           <div className="player-video">
@@ -1104,6 +1128,9 @@ export default function App() {
   const [continueWatching, setContinueWatching] =
     useState<WatchEntry[]>(() => loadContinue());
 
+  const [sources, setSources] =
+    useState<StreamSource[]>(DEFAULT_SOURCES);
+
   const [loading, setLoading] =
     useState(true);
 
@@ -1221,6 +1248,36 @@ export default function App() {
     }
 
     loadHome();
+  }, []);
+
+  /* -------------------------------------------------------
+     LOAD PLAYER SOURCES + SITE CONFIG
+  ------------------------------------------------------- */
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadApi() {
+      try {
+        const res = await fetch(`${API_URL}/api/player/sources`);
+
+        if (res.ok) {
+          const data = await res.json();
+
+          if (!cancelled && Array.isArray(data.sources) && data.sources.length) {
+            setSources(data.sources);
+          }
+        }
+      } catch {
+        /* API offline — keep defaults */
+      }
+    }
+
+    loadApi();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   /* -------------------------------------------------------
@@ -1729,6 +1786,7 @@ setSearchResults(
       {playing && (
         <Player
           item={playing}
+          sources={sources}
           onPlay={play}
           onClose={() =>
             setPlaying(null)

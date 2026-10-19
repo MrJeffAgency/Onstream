@@ -1,9 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
+import { API_URL } from "../lib/api";
 import { parseM3U, type LiveChannel } from "../lib/iptv";
 
 const M3U_URL = import.meta.env.VITE_IPTV_URL ||
   "https://iptv-org.github.io/iptv/index.m3u";
+
+const AD_LINK = "https://cloudfam.io/35c6cf727dc6";
+const AD_IMG = "/onstreambot.jpeg";
+
+const PLACEHOLDER = (
+  <a
+    className="live-placeholder-link"
+    href={AD_LINK}
+    target="_blank"
+    rel="noopener noreferrer"
+    onClick={(e) => e.stopPropagation()}
+    title="onstreambot.jpeg"
+  >
+    <img src={AD_IMG} alt="onstreambot" />
+  </a>
+);
 
 const PAGE_SIZE = 80;
 
@@ -23,18 +40,55 @@ export default function LiveTV() {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   /* -------------------------------------------------------
-     FETCH + PARSE PLAYLIST
+     FETCH CUSTOM CHANNELS + PUBLIC PLAYLIST
   ------------------------------------------------------- */
 
   useEffect(() => {
     let cancelled = false;
+
+    async function loadCustom(): Promise<LiveChannel[]> {
+      try {
+        const res = await fetch(
+          `${API_URL}/api/live/channels`
+        );
+
+        if (!res.ok) return [];
+
+        const data = await res.json();
+
+        if (!Array.isArray(data.channels)) return [];
+
+        return data.channels.map(
+          (ch: {
+            id: string;
+            name: string;
+            url: string;
+            logo?: string;
+            group?: string;
+          }) => ({
+            id: ch.id,
+            name: ch.name,
+            logo: ch.logo,
+            group: ch.group || "Custom",
+            url: ch.url,
+          })
+        );
+      } catch {
+        return [];
+      }
+    }
 
     async function load() {
       setLoading(true);
       setError("");
 
       try {
-        const res = await fetch(M3U_URL);
+        const [custom, res] = await Promise.all([
+          loadCustom(),
+          fetch(M3U_URL),
+        ]);
+
+        if (cancelled) return;
 
         if (!res.ok) {
           throw new Error(
@@ -48,10 +102,12 @@ export default function LiveTV() {
 
         const parsed = parseM3U(text);
 
-        setChannels(parsed);
+        const merged = [...custom, ...parsed];
 
-        if (parsed.length) {
-          setCurrent(parsed[0]);
+        setChannels(merged);
+
+        if (merged.length) {
+          setCurrent(merged[0]);
         }
       } catch (err) {
         if (!cancelled) {
@@ -292,7 +348,7 @@ export default function LiveTV() {
                 {current.logo ? (
                   <img src={current.logo} alt={current.name} />
                 ) : (
-                  <div className="live-np-placeholder">📺</div>
+                  PLACEHOLDER
                 )}
               </div>
 
@@ -330,7 +386,7 @@ export default function LiveTV() {
                       {ch.logo ? (
                         <img src={ch.logo} alt="" loading="lazy" />
                       ) : (
-                        <span>📺</span>
+                        PLACEHOLDER
                       )}
                     </div>
 
