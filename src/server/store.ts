@@ -180,6 +180,8 @@ export interface StoredSource {
   locked?: boolean;
 }
 
+const RETIRED_SOURCE_IDS = new Set(["2embed"]);
+
 export const DEFAULT_SOURCES: StoredSource[] = [
   {
     id: "vidsrc",
@@ -196,10 +198,10 @@ export const DEFAULT_SOURCES: StoredSource[] = [
     locked: true,
   },
   {
-    id: "2embed",
+    id: "vidsrcbuzz",
     name: "Server 3",
-    movieUrl: "https://www.2embed.cc/embed/{imdb}",
-    tvUrl: "https://www.2embed.cc/embedtv/{imdb}&s={season}&e={episode}",
+    movieUrl: "https://vidsrc.buzz/embed/movie/{id}",
+    tvUrl: "https://vidsrc.buzz/embed/tv/{id}/{season}/{episode}",
     locked: true,
   },
   {
@@ -221,7 +223,9 @@ export async function getSources(): Promise<StoredSource[]> {
   // locked defaults are authoritative so URL fixes/upgrades
   // always apply; user-added sources are kept after them
   const defaultIds = new Set(DEFAULT_SOURCES.map((d) => d.id));
-  const custom = stored.filter((s) => !defaultIds.has(s.id));
+  const custom = stored.filter(
+    (s) => !defaultIds.has(s.id) && !RETIRED_SOURCE_IDS.has(s.id)
+  );
   const synced = [...DEFAULT_SOURCES, ...custom];
 
   const changed =

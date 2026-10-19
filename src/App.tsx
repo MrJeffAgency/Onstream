@@ -116,10 +116,10 @@ const DEFAULT_SOURCES: StreamSource[] = [
     tvUrl: `${VA_SRC}/tv/{id}/{season}/{episode}`,
   },
   {
-    id: "2embed",
+    id: "vidsrcbuzz",
     name: "Server 3",
-    movieUrl: "https://www.2embed.cc/embed/{imdb}",
-    tvUrl: "https://www.2embed.cc/embedtv/{imdb}&s={season}&e={episode}",
+    movieUrl: "https://vidsrc.buzz/embed/movie/{id}",
+    tvUrl: "https://vidsrc.buzz/embed/tv/{id}/{season}/{episode}",
   },
   {
     id: "cinesrc",
