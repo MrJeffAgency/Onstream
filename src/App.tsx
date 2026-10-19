@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import LiveTV from "./components/LiveTV";
 import { API_URL } from "./lib/api";
 import "./App.css";
@@ -35,7 +35,11 @@ type Episode = {
   still_path?: string | null;
   air_date?: string | null;
   vote_average?: number;
+  runtime?: number | null;
 };
+
+const NEXT_BUFFER_SECONDS = 15;
+const NEXT_COUNTDOWN_SECONDS = 4;
 
 type CastMember = {
   id: number;
@@ -417,6 +421,20 @@ function Player({
   const [recommended, setRecommended] =
     useState<Media[]>([]);
 
+  const [showRunTimes, setShowRunTimes] =
+    useState<number[]>([]);
+
+  const [watchSeconds, setWatchSeconds] =
+    useState(0);
+
+  const [countdown, setCountdown] =
+    useState<number | null>(null);
+
+  const [autoNext, setAutoNext] =
+    useState(true);
+
+  const startedAtRef = useRef(Date.now());
+
   /* -------------------------------------------------------
      LOAD TV SEASONS
   ------------------------------------------------------- */
@@ -434,9 +452,12 @@ function Player({
         const data =
           await tmdb<{
             seasons: Season[];
+            episode_run_time?: number[];
           }>(`/tv/${item.id}`);
 
         if (cancelled) return;
+
+        setShowRunTimes(data.episode_run_time || []);
 
         const usable =
           (data.seasons || []).filter(
@@ -576,6 +597,129 @@ function Player({
     };
   }, [item.id, isTV]);
 
+  /* -------------------------------------------------------
+     AUTO-NEXT EPISODE (timer + countdown)
+
+     The embed plays in a cross-origin iframe, so we time
+     with the TMDB episode runtime instead of the video
+     element. Best-effort — user can cancel or skip.
+  ------------------------------------------------------- */
+
+  const currentEpisode = episodes.find(
+    (e) => e.episode_number === episodeNumber
+  );
+
+  const runtimeMinutes =
+    currentEpisode?.runtime || showRunTimes[0] || 0;
+
+  const episodeSeconds = runtimeMinutes
+    ? Math.round(runtimeMinutes * 60) + NEXT_BUFFER_SECONDS
+    : 0;
+
+  const upcoming = useMemo(() => {
+    if (!isTV || !episodes.length) return null;
+
+    const idx = episodes.findIndex(
+      (e) => e.episode_number === episodeNumber
+    );
+
+    if (idx >= 0 && idx + 1 < episodes.length) {
+      const ep = episodes[idx + 1];
+      return {
+        season: seasonNumber,
+        episode: ep.episode_number,
+        name: ep.name,
+        still: ep.still_path,
+      };
+    }
+
+    const sorted = [...seasons].sort(
+      (a, b) => a.season_number - b.season_number
+    );
+
+    const sIdx = sorted.findIndex(
+      (s) => s.season_number === seasonNumber
+    );
+
+    if (sIdx >= 0 && sIdx + 1 < sorted.length) {
+      const next = sorted[sIdx + 1];
+      return {
+        season: next.season_number,
+        episode: 1,
+        name: next.name,
+        still: next.poster_path,
+      };
+    }
+
+    return null;
+  }, [
+    isTV,
+    episodes,
+    seasons,
+    episodeNumber,
+    seasonNumber,
+  ]);
+
+  function advanceToNext() {
+    if (!upcoming) return;
+
+    setCountdown(null);
+
+    const idx = episodes.findIndex(
+      (e) => e.episode_number === episodeNumber
+    );
+
+    if (idx >= 0 && idx + 1 < episodes.length) {
+      setEpisodeNumber(episodes[idx + 1].episode_number);
+      return;
+    }
+
+    setSeasonNumber(upcoming.season);
+    // episodes effect loads the new season and
+    // resets to its first episode
+  }
+
+  /* reset the clock on any player change */
+
+  useEffect(() => {
+    startedAtRef.current = Date.now();
+    setWatchSeconds(0);
+    setCountdown(null);
+    setAutoNext(true);
+  }, [item.id, seasonNumber, episodeNumber, source]);
+
+  /* tick once per second (real-time based so
+     background-tab throttling can't drift it) */
+
+  useEffect(() => {
+    if (!isTV || !episodeSeconds) return;
+
+    const interval = window.setInterval(() => {
+      setWatchSeconds(
+        Math.floor((Date.now() - startedAtRef.current) / 1000)
+      );
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [isTV, episodeSeconds, item.id, seasonNumber, episodeNumber, source]);
+
+  /* countdown + auto-advance */
+
+  useEffect(() => {
+    if (!isTV || !episodeSeconds || !autoNext || !upcoming) return;
+
+    const remaining = episodeSeconds - watchSeconds;
+
+    if (remaining <= NEXT_COUNTDOWN_SECONDS && remaining > 0) {
+      setCountdown(Math.ceil(remaining));
+    } else if (remaining <= 0) {
+      advanceToNext();
+    } else if (countdown !== null) {
+      setCountdown(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchSeconds]);
+
   const activeSource =
     sources.find((s) => s.id === source) ||
     sources[0] ||
@@ -666,6 +810,52 @@ function Player({
               allowFullScreen
               allow="autoplay; fullscreen; picture-in-picture"
             />
+
+            {countdown !== null && upcoming && autoNext && (
+              <div className="next-overlay">
+                <div className="next-card">
+                  <div className="next-thumb">
+                    {upcoming.still ? (
+                      <img
+                        src={imageUrl(upcoming.still, "w300")}
+                        alt=""
+                      />
+                    ) : (
+                      <span>📺</span>
+                    )}
+                  </div>
+
+                  <div className="next-info">
+                    <small>
+                      UP NEXT · S{upcoming.season} E{upcoming.episode}
+                    </small>
+                    <strong>{upcoming.name}</strong>
+                  </div>
+
+                  <div className="next-count">
+                    {countdown}
+                  </div>
+
+                  <button
+                    className="next-play-now"
+                    onClick={() => advanceToNext()}
+                  >
+                    ▶ Play
+                  </button>
+
+                  <button
+                    className="next-cancel"
+                    onClick={() => {
+                      setAutoNext(false);
+                      setCountdown(null);
+                    }}
+                    aria-label="Cancel auto next"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="player-info">
