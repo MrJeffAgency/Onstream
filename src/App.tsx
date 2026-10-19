@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LiveTV from "./components/LiveTV";
 import "./App.css";
 
 type Media = {
@@ -35,6 +36,50 @@ type Episode = {
   vote_average?: number;
 };
 
+type CastMember = {
+  id: number;
+  name: string;
+  character?: string;
+  profile_path?: string | null;
+};
+
+const CONTINUE_KEY = "onstream-continue";
+
+type WatchEntry = Media & { watchedAt: number };
+
+function loadContinue(): WatchEntry[] {
+  try {
+    const raw = localStorage.getItem(CONTINUE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveContinue(item: Media): WatchEntry[] {
+  const entry: WatchEntry = {
+    ...item,
+    media_type: item.media_type || "movie",
+    watchedAt: Date.now(),
+  };
+
+  const list = loadContinue().filter(
+    (w) => !(w.id === entry.id && w.media_type === entry.media_type)
+  );
+
+  list.unshift(entry);
+
+  const trimmed = list.slice(0, 20);
+
+  try {
+    localStorage.setItem(CONTINUE_KEY, JSON.stringify(trimmed));
+  } catch {
+    /* ignore quota errors */
+  }
+
+  return trimmed;
+}
+
 const TMDB_IMAGE = "https://image.tmdb.org/t/p/";
 
 const TMDB_KEY =
@@ -43,6 +88,9 @@ const TMDB_KEY =
   "";
 
 const VID_SRC = "https://vidsrc.to/embed";
+const VA_SRC = "https://vaplayer.ru/embed";
+
+type PlayerSource = "vidsrc" | "vaplayer";
 
 function imageUrl(
   path: string | null | undefined,
@@ -306,9 +354,11 @@ function TopTen({
 
 function Player({
   item,
+  onPlay,
   onClose,
 }: {
   item: Media;
+  onPlay: (item: Media) => void;
   onClose: () => void;
 }) {
   const isTV =
@@ -334,6 +384,15 @@ function Player({
 
   const [error, setError] =
     useState("");
+
+  const [source, setSource] =
+    useState<PlayerSource>("vidsrc");
+
+  const [cast, setCast] =
+    useState<CastMember[]>([]);
+
+  const [recommended, setRecommended] =
+    useState<Media[]>([]);
 
   /* -------------------------------------------------------
      LOAD TV SEASONS
@@ -446,9 +505,60 @@ function Player({
     };
   }, [item.id, seasonNumber, isTV]);
 
+  /* -------------------------------------------------------
+     LOAD CAST + RECOMMENDED
+  ------------------------------------------------------- */
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const endpoint = isTV ? "/tv" : "/movie";
+
+    async function loadExtras() {
+      try {
+        const [creditsData, recData] = await Promise.all([
+          tmdb<{ cast: CastMember[] }>(
+            `${endpoint}/${item.id}/credits`
+          ),
+          tmdb<{ results: Media[] }>(
+            `${endpoint}/${item.id}/recommendations`
+          ),
+        ]);
+
+        if (cancelled) return;
+
+        setCast((creditsData.cast || []).slice(0, 12));
+
+        setRecommended(
+          (recData.results || [])
+            .filter((rec) => rec.poster_path)
+            .slice(0, 12)
+            .map((rec) => ({
+              ...rec,
+              media_type: isTV ? ("tv" as const) : ("movie" as const),
+            }))
+        );
+      } catch {
+        if (!cancelled) {
+          setCast([]);
+          setRecommended([]);
+        }
+      }
+    }
+
+    loadExtras();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, isTV]);
+
+  const embedBase =
+    source === "vaplayer" ? VA_SRC : VID_SRC;
+
   const playerUrl = isTV
-    ? `${VID_SRC}/tv/${item.id}/${seasonNumber}/${episodeNumber}`
-    : `${VID_SRC}/movie/${item.id}`;
+    ? `${embedBase}/tv/${item.id}/${seasonNumber}/${episodeNumber}`
+    : `${embedBase}/movie/${item.id}`;
 
   const backdrop = item.backdrop_path
     ? imageUrl(
@@ -504,9 +614,29 @@ function Player({
         </header>
 
         <main className="player-content">
+          <div className="player-sources">
+            <span className="player-sources-label">
+              Server
+            </span>
+
+            <button
+              className={`source-btn ${source === "vidsrc" ? "active" : ""}`}
+              onClick={() => setSource("vidsrc")}
+            >
+              Server 1
+            </button>
+
+            <button
+              className={`source-btn ${source === "vaplayer" ? "active" : ""}`}
+              onClick={() => setSource("vaplayer")}
+            >
+              Server 2
+            </button>
+          </div>
+
           <div className="player-video">
             <iframe
-              key={`${item.id}-${seasonNumber}-${episodeNumber}`}
+              key={`${source}-${item.id}-${seasonNumber}-${episodeNumber}`}
               src={playerUrl}
               title={mediaTitle(item)}
               allowFullScreen
@@ -694,6 +824,85 @@ function Player({
               </div>
             )}
           </div>
+
+          {/* CAST */}
+          {cast.length > 0 && (
+            <section className="player-cast-section">
+              <div className="tv-section-title">
+                Cast
+              </div>
+
+              <div className="cast-row">
+                {cast.map((person) => (
+                  <div
+                    key={person.id}
+                    className="cast-card"
+                  >
+                    <div className="cast-photo">
+                      {person.profile_path ? (
+                        <img
+                          src={imageUrl(
+                            person.profile_path,
+                            "w185"
+                          )}
+                          alt={person.name}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="no-cast-photo">
+                          👤
+                        </div>
+                      )}
+                    </div>
+
+                    <strong>{person.name}</strong>
+
+                    {person.character && (
+                      <span>{person.character}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* RECOMMENDED */}
+          {recommended.length > 0 && (
+            <section className="player-rec-section">
+              <div className="tv-section-title">
+                Recommended
+              </div>
+
+              <div className="rec-row">
+                {recommended.map((rec) => (
+                  <button
+                    key={`${rec.media_type}-${rec.id}`}
+                    className="rec-card"
+                    onClick={() => onPlay(rec)}
+                  >
+                    <div className="rec-poster">
+                      <img
+                        src={imageUrl(
+                          rec.poster_path,
+                          "w342"
+                        )}
+                        alt={mediaTitle(rec)}
+                        loading="lazy"
+                      />
+                    </div>
+
+                    <strong>
+                      {mediaTitle(rec)}
+                    </strong>
+
+                    {mediaYear(rec) && (
+                      <span>{mediaYear(rec)}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
       </div>
     </div>
@@ -709,11 +918,13 @@ function Menu({
   onClose,
   onMovies,
   onTV,
+  onLive,
 }: {
   open: boolean;
   onClose: () => void;
   onMovies: () => void;
   onTV: () => void;
+  onLive: () => void;
 }) {
   const [
     settingsOpen,
@@ -757,6 +968,14 @@ function Menu({
         >
           📺
           <span>TV Shows</span>
+        </button>
+
+        <button
+          className="menu-item"
+          onClick={onLive}
+        >
+          🔴
+          <span>Live TV</span>
         </button>
 
         <button
@@ -878,6 +1097,12 @@ export default function App() {
 
   const [playing, setPlaying] =
     useState<Media | null>(null);
+
+  const [view, setView] =
+    useState<"home" | "live">("home");
+
+  const [continueWatching, setContinueWatching] =
+    useState<WatchEntry[]>(() => loadContinue());
 
   const [loading, setLoading] =
     useState(true);
@@ -1083,13 +1308,13 @@ setSearchResults(
   ------------------------------------------------------- */
 
   function play(item: Media) {
-    setPlaying({
+    const normalized = {
       ...item,
-      media_type:
-        item.media_type ||
-        "movie",
-    });
+      media_type: item.media_type || "movie",
+    };
 
+    setPlaying(normalized);
+    setContinueWatching(saveContinue(normalized));
     setSearchOpen(false);
   }
 
@@ -1130,7 +1355,7 @@ setSearchResults(
      LOADING
   ------------------------------------------------------- */
 
-  if (loading) {
+  if (loading && view === "home") {
     return (
       <div className="loading-screen">
         <div className="onstream-loader">
@@ -1150,7 +1375,7 @@ setSearchResults(
      ERROR
   ------------------------------------------------------- */
 
-  if (error) {
+  if (error && view === "home") {
     return (
       <div className="error-screen">
         <div className="error-logo">
@@ -1203,25 +1428,46 @@ setSearchResults(
 
         <nav>
           <button
-            className="nav-active"
-            onClick={() =>
+            className={view === "home" ? "nav-active" : ""}
+            onClick={() => {
+              setView("home");
               window.scrollTo({
                 top: 0,
                 behavior: "smooth",
-              })
-            }
+              });
+            }}
           >
             Home
           </button>
 
           <button
-            onClick={openMovies}
+            className={view === "live" ? "nav-active" : ""}
+            onClick={() => {
+              setView("live");
+              setMenuOpen(false);
+              window.scrollTo({
+                top: 0,
+                behavior: "smooth",
+              });
+            }}
+          >
+            🔴 Live
+          </button>
+
+          <button
+            onClick={() => {
+              setView("home");
+              openMovies();
+            }}
           >
             Movies
           </button>
 
           <button
-            onClick={openTV}
+            onClick={() => {
+              setView("home");
+              openTV();
+            }}
           >
             TV
           </button>
@@ -1232,6 +1478,8 @@ setSearchResults(
           HOME SEARCH
       ================================================= */}
 
+      {view === "home" && (
+        <>
       <section className="search-section">
         <div className="search-box">
           <span>🔍</span>
@@ -1385,6 +1633,14 @@ setSearchResults(
       ================================================= */}
 
       <main className="home-content">
+        {continueWatching.length > 0 && (
+          <MovieRow
+            title="▶ Continue Watching"
+            movies={continueWatching}
+            onPlay={play}
+          />
+        )}
+
         <MovieRow
           title="🔥 Trending Movies"
           movies={trendingMovies}
@@ -1430,6 +1686,14 @@ setSearchResults(
           💙
         </footer>
       </main>
+        </>
+      )}
+
+      {/* =================================================
+          LIVE TV
+      ================================================= */}
+
+      {view === "live" && <LiveTV />}
 
       {/* =================================================
           MENU
@@ -1440,8 +1704,22 @@ setSearchResults(
         onClose={() =>
           setMenuOpen(false)
         }
-        onMovies={openMovies}
-        onTV={openTV}
+        onMovies={() => {
+          setView("home");
+          openMovies();
+        }}
+        onTV={() => {
+          setView("home");
+          openTV();
+        }}
+        onLive={() => {
+          setView("live");
+          setMenuOpen(false);
+          window.scrollTo({
+            top: 0,
+            behavior: "smooth",
+          });
+        }}
       />
 
       {/* =================================================
@@ -1451,6 +1729,7 @@ setSearchResults(
       {playing && (
         <Player
           item={playing}
+          onPlay={play}
           onClose={() =>
             setPlaying(null)
           }
