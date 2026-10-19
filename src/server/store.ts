@@ -195,12 +195,40 @@ export const DEFAULT_SOURCES: StoredSource[] = [
     tvUrl: "https://vaplayer.ru/embed/tv/{id}/{season}/{episode}",
     locked: true,
   },
+  {
+    id: "2embed",
+    name: "Server 3",
+    movieUrl: "https://www.2embed.cc/embed/{imdb}",
+    tvUrl: "https://www.2embed.cc/embedtv/{imdb}&s={season}&e={episode}",
+    locked: true,
+  },
+  {
+    id: "cinesrc",
+    name: "Server 4",
+    movieUrl: "https://cinesrc.st/embed/movie/{id}",
+    tvUrl: "https://cinesrc.st/tv/{id}?s={season}&e={episode}",
+    locked: true,
+  },
 ];
 
 export async function getSources(): Promise<StoredSource[]> {
-  return load("sources.json", "onstream:sources", {
+  const data = await load("sources.json", "onstream:sources", {
     sources: DEFAULT_SOURCES,
-  }).then((data) => data.sources);
+  });
+
+  const stored = data.sources;
+
+  // merge in any new locked defaults that appeared after an upgrade
+  const ids = new Set(stored.map((s) => s.id));
+  const missing = DEFAULT_SOURCES.filter((d) => !ids.has(d.id));
+
+  if (missing.length) {
+    const merged = [...stored, ...missing];
+    await save("sources.json", "onstream:sources", { sources: merged });
+    return merged;
+  }
+
+  return stored;
 }
 
 export async function addSource(src: {

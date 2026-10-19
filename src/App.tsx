@@ -115,6 +115,18 @@ const DEFAULT_SOURCES: StreamSource[] = [
     movieUrl: `${VA_SRC}/movie/{id}`,
     tvUrl: `${VA_SRC}/tv/{id}/{season}/{episode}`,
   },
+  {
+    id: "2embed",
+    name: "Server 3",
+    movieUrl: "https://www.2embed.cc/embed/{imdb}",
+    tvUrl: "https://www.2embed.cc/embedtv/{imdb}&s={season}&e={episode}",
+  },
+  {
+    id: "cinesrc",
+    name: "Server 4",
+    movieUrl: "https://cinesrc.st/embed/movie/{id}",
+    tvUrl: "https://cinesrc.st/tv/{id}?s={season}&e={episode}",
+  },
 ];
 
 function imageUrl(
@@ -433,6 +445,9 @@ function Player({
   const [autoNext, setAutoNext] =
     useState(true);
 
+  const [imdbId, setImdbId] =
+    useState("");
+
   const startedAtRef = useRef(Date.now());
 
   /* -------------------------------------------------------
@@ -598,6 +613,30 @@ function Player({
   }, [item.id, isTV]);
 
   /* -------------------------------------------------------
+     IMDB ID (Server 3 — 2embed needs it)
+  ------------------------------------------------------- */
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const endpoint = isTV ? "/tv" : "/movie";
+
+    tmdb<{ imdb_id?: string | null }>(
+      `${endpoint}/${item.id}/external_ids`
+    )
+      .then((data) => {
+        if (!cancelled) setImdbId(data.imdb_id || "");
+      })
+      .catch(() => {
+        if (!cancelled) setImdbId("");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, isTV]);
+
+  /* -------------------------------------------------------
      AUTO-NEXT EPISODE (timer + countdown)
 
      The embed plays in a cross-origin iframe, so we time
@@ -725,12 +764,13 @@ function Player({
     sources[0] ||
     DEFAULT_SOURCES[0];
 
-  const playerUrl = isTV
-    ? activeSource.tvUrl
-        .replaceAll("{id}", String(item.id))
-        .replaceAll("{season}", String(seasonNumber))
-        .replaceAll("{episode}", String(episodeNumber))
-    : activeSource.movieUrl.replaceAll("{id}", String(item.id));
+  const playerUrl = (
+    isTV ? activeSource.tvUrl : activeSource.movieUrl
+  )
+    .replaceAll("{id}", String(item.id))
+    .replaceAll("{season}", String(seasonNumber))
+    .replaceAll("{episode}", String(episodeNumber))
+    .replaceAll("{imdb}", imdbId);
 
   const backdrop = item.backdrop_path
     ? imageUrl(

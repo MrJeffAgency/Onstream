@@ -137,8 +137,9 @@ export function createBot(token: string, adminId: number) {
 
     if (!name || !movieUrl || !tvUrl) {
       return ctx.reply(
-        "Usage:\n/addsource Server 3|https://ex.com/embed/movie/{id}|https://ex.com/embed/tv/{id}/{season}/{episode}\n\n" +
-          "Placeholders: {id} {season} {episode}"
+        "Usage:\n/addsource Server 5|https://ex.com/embed/movie/{id}|https://ex.com/embed/tv/{id}/{season}/{episode}\n\n" +
+          "Placeholders: {id} {season} {episode} {imdb}\n" +
+          "{imdb} = IMDB id (tt1234567), fetched automatically from TMDB."
       );
     }
 
